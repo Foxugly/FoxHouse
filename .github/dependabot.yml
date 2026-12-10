@@ -1,6 +1,9 @@
 # Dependabot — configuration de flotte Foxugly (voir QuizOnline pour l'historique) :
-# mises à jour hebdomadaires groupées, majeures ignorées (une majeure est une
-# décision, pas une routine) ; les correctifs de sécurité passent quand même.
+# mineures/correctives groupées chaque semaine ; les majeures arrivent en PR
+# séparées, jamais auto-fusionnées (relecture avec les notes de version), sauf
+# la famille Angular (+ TypeScript, zone.js), ignorée : elle suit Optimus UI, dont
+# les majeures sont proposées et déclenchent la migration. PrimeNG est interdit.
+# Les correctifs de sécurité passent toujours.
 version: 2
 
 updates:
@@ -12,9 +15,8 @@ updates:
     groups:
       python:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
     ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
       # ruff reste à la version de la flotte (OPERATIONS.md §3.22) : une montée
       # se décide pour toute la flotte à la fois, pas dépôt par dépôt.
       - dependency-name: "ruff"
@@ -37,12 +39,23 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
     ignore:
-      # Les majeures d'Angular se décident pour toute la flotte (Dependabot
-      # proposait des outils v22 sur des projets v21, et cassait le build).
+      # Famille Angular : suit Optimus UI, montee a la main pour toute la flotte
+      # (regle du 2026-12-10, voir l'en-tete). Majeures @openng/* proposees.
       - dependency-name: "@angular/*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@angular-devkit/*"
         update-types: ["version-update:semver-major"]
-      - dependency-name: "*"
+      - dependency-name: "@schematics/angular"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "angular-eslint"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@angular-eslint/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      # PrimeNG interdit (>= 22 : licence commerciale) : aucune mise a jour.
+      - dependency-name: "primeng"
+      - dependency-name: "primeicons"
+      - dependency-name: "@primeuix/*"
