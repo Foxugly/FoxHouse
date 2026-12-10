@@ -125,7 +125,7 @@ autre version (l'ancien gardé en `.venv.prev`, remis en place si la reconstruct
 
 ## 2FA de l'administration
 
-`/admin/` exige un second facteur TOTP pour **tous** les comptes de l'équipe (django-otp 1.7.5 +
+`/admin/` exige un second facteur TOTP pour **tous** les comptes de l'équipe (django-otp 1.8.0 +
 qrcode 8.2, app `backend/admin_2fa/`, copie de l'implémentation de référence de la flotte, Poker_server).
 L'API et `/health/` n'en voient rien (`parties/tests/test_admin_2fa_api_inchangee.py`).
 
