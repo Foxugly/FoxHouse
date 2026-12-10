@@ -1,8 +1,9 @@
 # Dependabot — configuration de flotte Foxugly (voir QuizOnline pour l'historique) :
 # mineures/correctives groupées chaque semaine ; les majeures arrivent en PR
 # séparées, jamais auto-fusionnées (relecture avec les notes de version), sauf
-# les familles liées au framework (Angular, Optimus UI, TypeScript…), ignorées
-# car elles doivent monter d'un bloc. Les correctifs de sécurité passent toujours.
+# la famille Angular (+ TypeScript, zone.js), ignorée : elle suit Optimus UI, dont
+# les majeures sont proposées et déclenchent la migration. PrimeNG est interdit.
+# Les correctifs de sécurité passent toujours.
 version: 2
 
 updates:
@@ -40,8 +41,8 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
     ignore:
-      # Familles liees au framework : montent d'un bloc avec Angular, a la main,
-      # pour toute la flotte (regle du 2026-12-10, voir l'en-tete).
+      # Famille Angular : suit Optimus UI, montee a la main pour toute la flotte
+      # (regle du 2026-12-10, voir l'en-tete). Majeures @openng/* proposees.
       - dependency-name: "@angular/*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@angular-devkit/*"
@@ -54,3 +55,7 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # PrimeNG interdit (>= 22 : licence commerciale) : aucune mise a jour.
+      - dependency-name: "primeng"
+      - dependency-name: "primeicons"
+      - dependency-name: "@primeuix/*"
