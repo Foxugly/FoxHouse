@@ -3,7 +3,7 @@
 # FoxHouse — étape PRIVILÉGIÉE du déploiement (tourne en ROOT).
 #
 # Modèle de foxugly_website (foxugly-deploy-privileged.sh), OPERATIONS.md §3.10 /
-# §3.11 : root n'exécute aucun script de l'arborescence modifiable par django et
+# §3.11 : root n'exécute aucun script de l'arborescence modifiable par l'application et
 # n'installe aucun fichier qu'il chargera (unité systemd, vhost nginx, script de
 # /usr/local/sbin) depuis cette arborescence. Le pipeline SSM :
 #   1. alimente le MIROIR NU DE ROOT (/var/lib/fleet-deploy/FoxHouse.git,
@@ -11,7 +11,7 @@
 #   2. installe CE script en /usr/local/sbin (root:root 0755) depuis ce miroir ;
 #   3. le lance avec <miroir> <sha>.
 # Tout ce que ce script installe est lu dans le miroir (`git show $SHA:…`),
-# jamais dans le bundle extrait par django.
+# jamais dans le bundle extrait par l'application.
 #
 # Ce qu'il fait, idempotent :
 #   - /usr/local/sbin/foxhouse-env-fetch.sh ;
@@ -64,6 +64,8 @@ fi
 # start (pas restart) : un .env déjà en place n'est pas relu à chaque déploiement ;
 # une rotation de secret se fait à la main (deploy/README.md).
 systemctl enable --now foxhouse-env-fetch.service
+# Un .env qui n'est pas à foxhouse (passage depuis django, 2027-01) est réécrit.
+[ "$(stat -c %U:%G /run/foxhouse/.env 2>/dev/null)" = foxhouse:foxhouse ] || /usr/local/sbin/foxhouse-env-fetch.sh
 test -s /run/foxhouse/.env || { echo "ERREUR : /run/foxhouse/.env vide (SSM ?)" >&2; exit 1; }
 systemctl enable foxhouse-gunicorn.service
 systemctl enable --now foxhouse-purge.timer

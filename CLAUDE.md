@@ -115,11 +115,12 @@ cible}` ; les libellés viennent du serveur. Aucun mot propre à un jeu (« rami
 ## Production (`foxhouse.foxugly.com`)
 
 gunicorn `127.0.0.1:8013` (WSGI, pas de Redis), PostgreSQL `foxhouse`, SSM `/foxhouse/prod` →
-`/run/foxhouse/.env`, dossier `/var/www/django_websites/FoxHouse`. Un push vers `main` lance
+`/run/foxhouse/.env`, dossier `/srv/foxhouse`
+(utilisateur Unix dédié `foxhouse`, sans sudo ; nginx ne lit que `/srv/foxhouse/www`). Un push vers `main` lance
 `deploy.yml` : la CI (`ci.yml`, appelée) puis le déploiement par bundle S3 + SSM. Mise en service,
 étapes hors dépôt et vérifications : `deploy/README.md`. Garde-fous des unités, du vhost et du
 pipeline : `backend/config/test_deploiement.py`. Version déployée : `backend/RELEASE` (écrit par la CI),
-rendue par `/health/`. Le venv `/var/www/django_websites/FoxHouse/.venv` tourne sur `/usr/bin/python3.14`
+rendue par `/health/`. Le venv `/srv/foxhouse/FoxHouse/.venv` tourne sur `/usr/bin/python3.14`
 (deadsnakes ; le `python3` du système reste 3.12) : `ssm-deploy.sh` le reconstruit sur place s'il est sur une
 autre version (l'ancien gardé en `.venv.prev`, remis en place si la reconstruction échoue).
 
@@ -143,9 +144,9 @@ L'API et `/health/` n'en voient rien (`parties/tests/test_admin_2fa_api_inchange
 - **Téléphone perdu / bloqué** (sur la machine, comme l'unité gunicorn) :
 
   ```bash
-  sudo systemd-run --wait --pipe --quiet --uid=django --gid=www-data \
-    -p EnvironmentFile=/run/foxhouse/.env -p WorkingDirectory=/var/www/django_websites/FoxHouse/backend \
-    /var/www/django_websites/FoxHouse/.venv/bin/python manage.py admin_2fa_reset <email>
+  sudo systemd-run --wait --pipe --quiet --uid=foxhouse --gid=foxhouse \
+    -p EnvironmentFile=/run/foxhouse/.env -p WorkingDirectory=/srv/foxhouse/FoxHouse/backend \
+    /srv/foxhouse/FoxHouse/.venv/bin/python manage.py admin_2fa_reset <email>
   ```
 
   efface les appareils du compte (nouvel enrôlement au prochain login) ; `--unlock` vide seulement le délai.

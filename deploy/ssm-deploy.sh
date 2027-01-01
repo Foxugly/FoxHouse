@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 #
-# FoxHouse — étape APPLICATIVE du déploiement, lancée par SSM en tant que django
-# (`sudo -u django bash …/ssm-deploy.sh <sha>`), après l'étape privilégiée de root.
+# FoxHouse — étape APPLICATIVE du déploiement, lancée par SSM en tant que foxhouse
+# (`sudo -u foxhouse bash …/ssm-deploy.sh <sha>`), après l'étape privilégiée de root.
 #
 # Le bundle de la CI (backend/, frontend/dist/, deploy/) vient d'être extrait par
-# django dans $APP/.bundle-neuf. Ce script :
+# foxhouse dans $APP/.bundle-neuf. Ce script :
 #   1. installe les dépendances dans $APP/.venv (hors du bundle : il survit aux
 #      déploiements ; reconstruit sur place s'il n'est pas sur /usr/bin/python3.14) ;
 #   2. dans le NOUVEAU backend : collectstatic, migrate, check --deploy — avec la
 #      configuration de production (/run/foxhouse/.env) ;
-#   3. bascule : backend/, frontend/ et deploy/ sont remplacés d'un bloc par ceux
-#      du bundle. Contrairement à une extraction par-dessus l'arbre en place, un
+#   3. bascule : backend/, deploy/ et les fichiers publics (/srv/foxhouse/www) sont
+#      remplacés d'un bloc par ceux du bundle. Contrairement à une extraction par-dessus l'arbre en place, un
 #      fichier retiré du dépôt (module, migration, ancien asset) disparaît aussi
 #      du serveur.
 # Le redémarrage de gunicorn est fait ensuite par root dans le pipeline SSM.
@@ -18,7 +18,9 @@ set -euo pipefail
 umask 027
 
 SHA="${1:?usage : $0 <sha attendu>}"
-APP=/var/www/django_websites/FoxHouse
+APP=/srv/foxhouse/FoxHouse
+# Le seul dossier que nginx lit (setgid www-data) : site/ (Angular) et static/ (admin).
+PUBLIC=/srv/foxhouse/www
 NEUF="$APP/.bundle-neuf"
 ENV_FILE=/run/foxhouse/.env
 
@@ -72,6 +74,11 @@ while IFS='=' read -r cle valeur || [ -n "$cle" ]; do
   export "$cle=$valeur"
 done < "$ENV_FILE"
 
+# Copie, pas déplacement : un fichier créé sous $PUBLIC hérite du groupe www-data.
+rm -rf "$PUBLIC/site.neuf" "$PUBLIC/static.neuf"
+cp -r "$NEUF/frontend/dist/frontend/browser" "$PUBLIC/site.neuf"
+export STATIC_ROOT="$PUBLIC/static.neuf"
+
 cd "$NEUF/backend"
 "$APP/.venv/bin/python" manage.py collectstatic --noinput --verbosity 0
 "$APP/.venv/bin/python" manage.py migrate --noinput
@@ -79,13 +86,18 @@ cd "$NEUF/backend"
 cd "$APP"
 
 # Bascule : deux renommages par dossier, l'ancien supprimé ensuite.
-for d in backend frontend deploy; do
-  rm -rf "$d.ancien"
-  if [ -e "$d" ]; then
-    mv "$d" "$d.ancien"
+basculer() {  # $1 = nouveau dossier, $2 = dossier en place
+  rm -rf "$2.ancien"
+  if [ -e "$2" ]; then
+    mv "$2" "$2.ancien"
   fi
-  mv "$NEUF/$d" "$d"
-done
-rm -rf backend.ancien frontend.ancien deploy.ancien "$NEUF"
+  mv "$1" "$2"
+  rm -rf "$2.ancien"
+}
+basculer "$PUBLIC/static.neuf" "$PUBLIC/static"
+basculer "$NEUF/backend" backend
+basculer "$NEUF/deploy" deploy
+basculer "$PUBLIC/site.neuf" "$PUBLIC/site"
+rm -rf "$NEUF"
 
 echo "[ssm-deploy] FoxHouse ${SHA:0:7} en place (dépendances, collectstatic, migrate)."

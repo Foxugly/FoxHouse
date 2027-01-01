@@ -47,7 +47,7 @@ class UnitesTests(SimpleTestCase):
                 self.assertIn(directive, texte, unite)
             # Jamais `strict` : /var/www deviendrait en lecture seule.
             self.assertEqual(re.findall(r"^ProtectSystem=(\S+)$", texte, re.M), ["full"], unite)
-            self.assertIn("User=django", texte, unite)
+            self.assertIn("User=foxhouse\nGroup=foxhouse", texte, unite)
             self.assertIn("UMask=0027", texte, unite)
             self.assertIn("EnvironmentFile=/run/foxhouse/.env", texte, unite)
             self.assertIn("Requires=foxhouse-env-fetch.service", texte, unite)
@@ -57,7 +57,7 @@ class UnitesTests(SimpleTestCase):
         self.assertIn("--bind 127.0.0.1:8013", texte)
         self.assertIn("config.wsgi:application", texte)
         self.assertIn('Environment="DB_CONN_MAX_AGE=60"', texte)
-        # gunicorn >= 25.1 : socket de contrôle partagé par tous les sites de l'utilisateur django.
+        # gunicorn >= 25.1 : socket de contrôle inutile ici.
         self.assertIn("--no-control-socket", texte)
 
     def test_la_purge_garde_des_connexions_courtes(self):
@@ -78,8 +78,10 @@ class NginxTests(SimpleTestCase):
         self.assertIn("server 127.0.0.1:8013;", texte)
         for emplacement in ("location = /health/", "location ^~ /api/", "location ^~ /admin/"):
             self.assertIn(emplacement, texte)
-        self.assertIn("alias /var/www/django_websites/FoxHouse/backend/staticfiles/;", texte)
-        self.assertIn("root /var/www/django_websites/FoxHouse/frontend/dist/frontend/browser;", texte)
+        self.assertIn("alias /srv/foxhouse/www/static/;", texte)
+        self.assertIn("root /srv/foxhouse/www/site;", texte)
+        # Un lien planté par l'application ne doit pas faire lire à nginx le fichier d'un autre site.
+        self.assertIn("disable_symlinks on from=/srv/foxhouse/www;", texte)
         self.assertIn("try_files $uri $uri/ /index.html;", texte)
         self.assertIn("listen 443 ssl http2;", texte)
         self.assertIn("/etc/letsencrypt/live/foxugly.com/fullchain.pem", texte)
@@ -112,19 +114,34 @@ class DeploiementTests(SimpleTestCase):
         miroir = position("fetch --quiet --depth=1 https://github.com/Foxugly/FoxHouse.git")
         privilegie = position("/usr/local/sbin/foxhouse-deploy-privileged.sh $M")
         extraction = position("tar --no-same-owner")
-        application = position("sudo -u django bash $A/.bundle-neuf/deploy/ssm-deploy.sh")
+        application = position("sudo -u foxhouse bash $A/.bundle-neuf/deploy/ssm-deploy.sh")
         redemarrage = position("systemctl restart foxhouse-gunicorn")
         self.assertLess(miroir, privilegie)
         self.assertLess(privilegie, extraction)
         self.assertLess(extraction, application)
         self.assertLess(application, redemarrage)
-        self.assertIn("sudo -u django", commandes[extraction])
+        self.assertIn("sudo -u foxhouse", commandes[extraction])
         self.assertIn("show $GITHUB_SHA:deploy/foxhouse-deploy-privileged.sh", commandes[position("show $GITHUB_SHA")])
 
     def test_le_script_privilegie_lit_tout_dans_le_miroir(self):
         texte = lire("deploy/foxhouse-deploy-privileged.sh")
         self.assertIn('git --git-dir="$M" show "$SHA:$1"', texte)
-        self.assertNotIn("/var/www/django_websites", texte)
+        self.assertNotIn("/srv/foxhouse/", texte)
+
+    def test_utilisateur_dedie_sans_reste_de_django(self):
+        """Backlog #19 : plus rien sous l'utilisateur partagé `django` ni dans son arbre."""
+        fichiers = [*(RACINE / "deploy").rglob("*"), RACINE / ".github/workflows/deploy.yml"]
+        for fichier in (f for f in fichiers if f.is_file()):
+            texte = fichier.read_text(encoding="utf-8")
+            for reste in ("/var/www/django_websites", "sudo -u django", "User=django", "django:www-data"):
+                self.assertNotIn(reste, texte, fichier.name)
+        self.assertFalse((RACINE / "deploy/sudoers").exists())
+
+    def test_les_secrets_ne_passent_pas_en_argument(self):
+        """`ps` montre les arguments d'un processus à tous les utilisateurs."""
+        texte = lire("deploy/fetch-env-from-ssm.sh")
+        self.assertIn("json.load(sys.stdin)", texte)
+        self.assertNotIn('"$TMP_FILE" "$OUT"', texte)
 
     def test_seul_un_push_vers_main_deploie(self):
         texte = lire(".github/workflows/deploy.yml")
