@@ -133,14 +133,14 @@ jobs:
           #      depuis GitHub (dépôt public, HTTPS anonyme) au SHA poussé ; le
           #      script privilégié en est lu, installé en /usr/local/sbin et lancé :
           #      script de configuration SSM, unités, vhost nginx — tous lus dans
-          #      le miroir, jamais dans l'arbre de django (§3.10 / §3.11) ;
-          #   3. DJANGO extrait le bundle (reçu sur stdin) dans son arbre, sous
-          #      .bundle-neuf ; root n'écrit jamais dans un dossier de django ;
-          #   4. en django : ssm-deploy.sh (pip, collectstatic, migrate, bascule) ;
+          #      le miroir, jamais dans l'arbre de l'application (§3.10 / §3.11) ;
+          #   3. FOXHOUSE (utilisateur du site, sans sudo) extrait le bundle (reçu sur stdin) dans son arbre, sous
+          #      .bundle-neuf ; root n'écrit jamais dans ce dossier ;
+          #   4. en foxhouse : ssm-deploy.sh (pip, collectstatic, migrate, bascule) ;
           #   5. en root : redémarrage de gunicorn ;
           #   6. normalisation des droits : chown -R -h (ne suit aucun lien) en
-          #      root, chmod en django.
-          A=/var/www/django_websites/FoxHouse
+          #      root, chmod en foxhouse.
+          A=/srv/foxhouse/FoxHouse
           M=/var/lib/fleet-deploy/FoxHouse.git
           cat > ssm-params.json <<JSON
           {
@@ -157,11 +157,11 @@ jobs:
               "git --git-dir=$M show $GITHUB_SHA:deploy/foxhouse-deploy-privileged.sh > /usr/local/sbin/foxhouse-deploy-privileged.sh",
               "chown root:root /usr/local/sbin/foxhouse-deploy-privileged.sh && chmod 0755 /usr/local/sbin/foxhouse-deploy-privileged.sh",
               "/usr/local/sbin/foxhouse-deploy-privileged.sh $M $GITHUB_SHA",
-              "chown -R -h django:www-data $A",
-              "sudo -u django sh -c 'umask 027; set -e; rm -rf $A/.bundle-neuf; mkdir $A/.bundle-neuf; tar --no-same-owner -xzf - -C $A/.bundle-neuf' < \"\$T/$BUNDLE\"",
-              "sudo -u django bash $A/.bundle-neuf/deploy/ssm-deploy.sh $GITHUB_SHA",
+              "chown -R -h foxhouse:foxhouse $A",
+              "sudo -u foxhouse sh -c 'umask 027; set -e; rm -rf $A/.bundle-neuf; mkdir $A/.bundle-neuf; tar --no-same-owner -xzf - -C $A/.bundle-neuf' < \"\$T/$BUNDLE\"",
+              "sudo -u foxhouse bash $A/.bundle-neuf/deploy/ssm-deploy.sh $GITHUB_SHA",
               "systemctl restart foxhouse-gunicorn",
-              "chown -R -h django:www-data $A && sudo -u django chmod -R g-w,o-rwx $A",
+              "chown -R -h foxhouse:foxhouse $A && sudo -u foxhouse chmod -R g-w,o-rwx $A",
               "rm -rf \"\$T\""
             ],
             "executionTimeout": ["900"]

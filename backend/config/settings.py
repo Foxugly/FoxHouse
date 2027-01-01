@@ -154,7 +154,8 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "static/"
-STATIC_ROOT = BASE_DIR / "staticfiles"
+# En production : sous /srv/foxhouse/www, le seul dossier que nginx peut lire (ssm-deploy.sh).
+STATIC_ROOT = Path(os.environ.get("STATIC_ROOT") or BASE_DIR / "staticfiles")
 
 # Version affichée par /health/ (standard de la flotte).
 VERSION = os.environ.get("FOXHOUSE_VERSION", "").strip() or "0.1.0"

@@ -3,21 +3,26 @@
 Référence : `OPERATIONS.md` (dépôt `Foxugly/foxugly-ops`), §3.12 « nouveau site ». Forme reprise de
 foxChess ; transport par **bundle S3** comme foxugly_website (Django + Angular dans un même dépôt).
 Port **8013**, gunicorn (WSGI), PostgreSQL 16 locale (base et rôle `foxhouse`), **pas de Redis ni de
-Celery**. Application dans `/var/www/django_websites/FoxHouse` :
+Celery**. Application dans `/srv/foxhouse` :
 
 ```
-/var/www/django_websites/FoxHouse/
-├── .venv/                 # créé au premier déploiement (python3.14), gardé ensuite ; reconstruit sur place s'il change de version
-├── backend/               # Django (RELEASE = SHA déployé, staticfiles/ = collectstatic)
-├── frontend/dist/frontend/browser/   # servi par nginx
-└── deploy/
+/srv/foxhouse/
+├── FoxHouse/              # foxhouse:foxhouse 750, illisible pour nginx et les autres sites
+│   ├── .venv/             # créé au premier déploiement (python3.14), gardé ensuite ; reconstruit sur place s'il change de version
+│   ├── backend/           # Django (RELEASE = SHA déployé)
+│   └── deploy/
+└── www/                   # foxhouse:www-data 2750, le seul dossier que nginx lit
+    ├── site/              # build Angular
+    └── static/            # collectstatic (admin)
 ```
+
+Utilisateur Unix dédié **`foxhouse`**, sans aucun droit sudo (OPERATIONS.md §3.31).
 
 **Installé par chaque déploiement** (root, depuis son miroir nu `/var/lib/fleet-deploy/FoxHouse.git`
-au SHA poussé, jamais depuis l'arbre de django — §3.10/§3.11) : `/usr/local/sbin/foxhouse-env-fetch.sh`,
+au SHA poussé, jamais depuis l'arbre de l'application — §3.10/§3.11) : `/usr/local/sbin/foxhouse-env-fetch.sh`,
 unités `foxhouse-env-fetch.service`, `foxhouse-gunicorn.service`, `foxhouse-purge.service|timer`, vhost
 nginx. Voir `foxhouse-deploy-privileged.sh`.
-**Installé une fois, à la main, par root** : base, dossier de l'application, sudoers.
+**Installé une fois, à la main, par root** : base, `deploy/box-setup.sh` (utilisateur et dossiers).
 
 Chaque étape touche la production : à faire avec l'accord de Renaud, dans cet ordre.
 
@@ -101,18 +106,9 @@ déploiement vérifie que `/health/` la rend) et `DB_CONN_MAX_AGE=60` est dans l
 ## 5. Machine (root, une fois)
 
 ```bash
-# Dossier de l'application, à django (le déploiement y extrait le bundle).
-install -d -o django -g www-data -m 750 /var/www/django_websites/FoxHouse
-
-# Miroir nu de root, et sudoers lu dedans (jamais depuis l'arbre de django, §3.10).
-# Avant la fusion de la branche de mise en production : remplacer main par feat/production.
-install -d -m 700 -o root -g root /var/lib/fleet-deploy
-M=/var/lib/fleet-deploy/FoxHouse.git
-[ -d $M ] || git init --quiet --bare $M
-git --git-dir=$M fetch --quiet --depth=1 https://github.com/Foxugly/FoxHouse.git main
-git --git-dir=$M show FETCH_HEAD:deploy/sudoers/foxhouse-deploy > /tmp/foxhouse-deploy
-visudo -cf /tmp/foxhouse-deploy && install -o root -g root -m 0440 /tmp/foxhouse-deploy /etc/sudoers.d/foxhouse-deploy
-rm -f /tmp/foxhouse-deploy; visudo -c
+# Utilisateur et dossiers : relire le script, puis le lancer.
+curl -fsSL https://raw.githubusercontent.com/Foxugly/FoxHouse/main/deploy/box-setup.sh -o /root/foxhouse-box-setup.sh
+bash /root/foxhouse-box-setup.sh
 ```
 
 ## 6. GitHub (Renaud, `gh`)
@@ -155,14 +151,14 @@ manquante faite.
 Ce que fait chaque déploiement, dans l'ordre (`.github/workflows/deploy.yml`) : CI complète → build du
 frontend (version injectée) → pré-compression → bundle `s3://foxugly-deploy/builds/foxhouse/` → SSM en
 root : miroir au SHA, `foxhouse-deploy-privileged.sh` (script SSM, unités, `foxhouse-env-fetch` démarré,
-minuterie activée, vhost + `nginx -t`) → django extrait le bundle dans `.bundle-neuf` → `ssm-deploy.sh`
-en django (venv reconstruit sur place s'il n'est pas sur `/usr/bin/python3.14`, pip, collectstatic, migrate, `check --deploy`, bascule des dossiers) → `systemctl restart
+minuterie activée, vhost + `nginx -t`) → foxhouse extrait le bundle dans `.bundle-neuf` → `ssm-deploy.sh`
+en foxhouse (venv reconstruit sur place s'il n'est pas sur `/usr/bin/python3.14`, pip, collectstatic, migrate, `check --deploy`, bascule des dossiers) → `systemctl restart
 foxhouse-gunicorn` → normalisation des droits → contrôle de `/health/` (200 et version = SHA).
 
 Puis un administrateur (e-mail seul, §3.16) :
 
 ```bash
-sudo -u django bash -c 'cd /var/www/django_websites/FoxHouse/backend &&
+sudo -u foxhouse bash -c 'cd /srv/foxhouse/FoxHouse/backend &&
   while IFS="=" read -r k v; do case "$k" in ""|\#*) continue;; esac; export "$k=$v"; done < /run/foxhouse/.env &&
   ../.venv/bin/python manage.py createsuperuser'
 ```
@@ -177,8 +173,8 @@ Rotation d'un secret : modifier SSM, `systemctl restart foxhouse-env-fetch` **pu
   - `curl -sSI https://foxhouse.foxugly.com/` montre la CSP, HSTS, `X-Frame-Options: DENY` ;
     `/admin/login/` s'affiche correctement (CSP de Django, styles et scripts sous `/static/`) ;
   - `systemctl show foxhouse-gunicorn -p NoNewPrivileges -p ProtectSystem -p PrivateTmp` → `yes`, `full`, `yes` ;
-  - `sudo find /var/www/django_websites/FoxHouse ! -type l \( -perm /020 -o -perm /004 \)` vide ;
-  - `sudo -l -U django` ne montre que les autorisations attendues ;
+  - `sudo find /srv/foxhouse/FoxHouse ! -type l \( -perm /020 -o -perm /004 \)` vide ;
+  - `sudo -l -U foxhouse` ne montre aucune autorisation ;
   - `systemctl list-timers foxhouse-purge.timer` planifié ; `systemctl start foxhouse-purge` réussit.
 - **UptimeRobot** (tableau de bord) : moniteur mot-clé sur `https://foxhouse.foxugly.com/health/`,
   300 s, mot-clé `"status": "ok"`.
